@@ -49,6 +49,30 @@ function Get-TaskSha256([string]$File) {
   try { return [BitConverter]::ToString($taskHasher.ComputeHash($taskStream)).Replace('-', '').ToLowerInvariant() }
   finally { $taskHasher.Dispose(); $taskStream.Dispose() }
 }
+# Windows PowerShell's Expand-Archive can call a ZipFile overload that .NET Framework
+# does not expose on newer runners, so extract entries directly instead.
+function Expand-TaskZip([string]$ZipPath, [string]$DestinationPath) {
+  Add-Type -AssemblyName System.IO.Compression.FileSystem
+  $taskRoot = [IO.Path]::GetFullPath($DestinationPath)
+  $taskPrefix = $taskRoot.TrimEnd('\', '/') + [IO.Path]::DirectorySeparatorChar
+  if (-not (Test-Path -LiteralPath $taskRoot)) { New-Item -ItemType Directory -Path $taskRoot -Force | Out-Null }
+  $taskArchive = [System.IO.Compression.ZipFile]::OpenRead($ZipPath)
+  try {
+    foreach ($taskEntry in $taskArchive.Entries) {
+      $taskTarget = [IO.Path]::GetFullPath((Join-Path $taskRoot $taskEntry.FullName))
+      if ($taskTarget -ne $taskRoot -and -not $taskTarget.StartsWith($taskPrefix, [StringComparison]::OrdinalIgnoreCase)) {
+        throw (Get-TaskMessage '压缩包包含不安全的路径，已停止安装。' 'Archive contains an unsafe path; installation stopped.')
+      }
+      if ([string]::IsNullOrEmpty($taskEntry.Name)) {
+        if (-not (Test-Path -LiteralPath $taskTarget)) { New-Item -ItemType Directory -Path $taskTarget -Force | Out-Null }
+        continue
+      }
+      $taskParent = [IO.Path]::GetDirectoryName($taskTarget)
+      if (-not (Test-Path -LiteralPath $taskParent)) { New-Item -ItemType Directory -Path $taskParent -Force | Out-Null }
+      [System.IO.Compression.ZipFileExtensions]::ExtractToFile($taskEntry, $taskTarget, $true)
+    }
+  } finally { $taskArchive.Dispose() }
+}
 function Test-TaskNode([string]$Executable) {
   if (-not $Executable -or -not (Test-Path -LiteralPath $Executable)) { return $false }
   try {
@@ -68,7 +92,7 @@ function Get-TaskSource {
     $taskMatch = @(Get-Content -LiteralPath $taskChecksum | Select-String -Pattern '^([a-f0-9]{64})\s+kuku2api\.zip$')
     if ($taskMatch.Count -ne 1 -or (Get-TaskSha256 $taskZip) -ne $taskMatch[0].Matches[0].Groups[1].Value) { throw (Get-TaskMessage '发布包校验失败，请重新运行；不会转为本机构建。' 'Release checksum mismatch; rerun the installer. No local build will run.') }
     $taskSourceDirectory = Join-Path $taskTemp 'source'
-    Expand-Archive -LiteralPath $taskZip -DestinationPath $taskSourceDirectory
+    Expand-TaskZip $taskZip $taskSourceDirectory
     foreach ($taskRequired in @('release.json','ui/dist/index.html','scripts/prebuilt.mjs','scripts/manage.mjs','package.json')) {
       if (-not (Test-Path -LiteralPath (Join-Path $taskSourceDirectory $taskRequired))) { throw (Get-TaskMessage '预编译发布包不完整，已停止安装。' 'Incomplete prebuilt release; installation stopped.') }
     }
@@ -76,7 +100,7 @@ function Get-TaskSource {
   }
   $taskZip = Join-Path $taskTemp 'source.zip'
   Get-TaskDownload "https://codeload.github.com/$taskRepository/zip/refs/heads/main" $taskZip
-  Expand-Archive -LiteralPath $taskZip -DestinationPath (Join-Path $taskTemp 'source')
+  Expand-TaskZip $taskZip (Join-Path $taskTemp 'source')
   $taskSourceDirectory = Join-Path $taskTemp 'source/kuku2api-main'
   if (-not (Test-Path -LiteralPath (Join-Path $taskSourceDirectory 'scripts/manage.mjs'))) { throw (Get-TaskMessage '项目压缩包无效或版本过旧，请稍后重试。' 'Invalid or outdated project archive; retry shortly.') }
   return $taskSourceDirectory
@@ -118,7 +142,7 @@ try {
       Get-TaskDownload "$taskNodeUrl/$taskArchive" $taskNodeZip
       if ((Get-TaskSha256 $taskNodeZip) -ne $taskExpected) { throw (Get-TaskMessage 'Node.js 校验失败，已停止安装。' 'Node.js checksum mismatch; installation stopped') }
       $taskNodeStage = Join-Path $taskTemp 'node'
-      Expand-Archive -LiteralPath $taskNodeZip -DestinationPath $taskNodeStage
+      Expand-TaskZip $taskNodeZip $taskNodeStage
       $taskExtracted = Join-Path $taskNodeStage ($taskArchive -replace '\.zip$','')
       if (-not (Test-TaskNode (Join-Path $taskExtracted 'node.exe'))) { throw (Get-TaskMessage '下载的 Node.js 无法运行或版本低于 24.15。' 'Downloaded Node.js cannot run or is too old (minimum 24.15)') }
       $taskRuntime = Join-Path $InstallDir '.runtime/node'
