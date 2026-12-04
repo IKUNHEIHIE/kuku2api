@@ -1,4 +1,4 @@
-import { RefreshCw, Stethoscope, RotateCcw, ListOrdered, Plus, AlertCircle, Coins, QrCode, Smartphone, Gift } from 'lucide-react'
+import { RefreshCw, Stethoscope, RotateCcw, ListOrdered, Plus, AlertCircle, Coins, Gift } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { useUsers } from './users-provider'
 
@@ -87,30 +87,6 @@ export function UsersPrimaryButtons() {
       >
         {gap ? <AlertCircle size={15} /> : <ListOrdered size={15} />}
         <span>一键重排序号</span>
-      </Button>
-
-      <Button
-        variant='outline'
-        size='sm'
-        onClick={() => openAddDialog('qr')}
-        disabled={!adminEnabled}
-        title={!adminEnabled ? adminNotice : '使用百度App扫码快速加号'}
-        className='gap-1.5 border-blue-500/40 text-blue-600 hover:bg-blue-50 dark:text-blue-400 dark:hover:bg-blue-950/40'
-      >
-        <QrCode size={15} />
-        <span>扫码加号</span>
-      </Button>
-
-      <Button
-        variant='outline'
-        size='sm'
-        onClick={() => openAddDialog('sms')}
-        disabled={!adminEnabled}
-        title={!adminEnabled ? adminNotice : '使用手机验证码加号'}
-        className='gap-1.5 border-emerald-500/40 text-emerald-600 hover:bg-emerald-50 dark:text-emerald-400 dark:hover:bg-emerald-950/40'
-      >
-        <Smartphone size={15} />
-        <span>短信加号</span>
       </Button>
 
       <Button
